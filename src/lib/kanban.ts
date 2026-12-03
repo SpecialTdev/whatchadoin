@@ -17,9 +17,9 @@ export {
   newCard,
   newColumn,
   newRow,
-  parseMarkdown,
-  serializeBoard,
-} from "./kanban-internals/markdown";
+} from "./kanban-internals/board";
+
+export { parseMarkdown } from "./kanban-internals/markdown";
 
 export {
   addSubitemAfter,
@@ -46,4 +46,4 @@ export {
   appendTaskToProgress,
   extractOpenTaskOptions,
   extractOpenTasks,
-} from "./kanban-internals/noteApi";
+} from "./kanban-internals/tasks";

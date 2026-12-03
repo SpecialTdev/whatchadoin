@@ -1,12 +1,6 @@
-//! 백그라운드 추적 및 데이터 수집 파이프라인.
-//!
-//! workspace note(todo)의 변경과 체크인 응답을 timestamp 단위의 업무 이벤트로
-//! 수집해 SQLite에 영속한다 (concept.md / implement.md 참고).
-//!
-//! note는 프런트엔드가 소유하므로 `update_note`로 최신 스냅샷을 받아 두고,
-//! tauri-main의 15s 타이머가 `poll`을 호출해 직전 스냅샷과 의미 단위로 diff한다.
+//! Collects and persists check-ins, focus events, and screen time.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -48,10 +42,6 @@ impl ExportPrivacyLevel {
 pub struct Collector {
     conn: Connection,
     active_usage: Option<screen_time::ActiveUsage>,
-    /// 프런트가 마지막으로 push한 note (가장 최신).
-    latest: Option<String>,
-    /// 직전 poll 시점의 note 스냅샷 (diff 기준점).
-    prev: Option<String>,
 }
 
 impl Collector {
@@ -77,49 +67,7 @@ impl Collector {
         Ok(Self {
             conn,
             active_usage: None,
-            latest: None,
-            prev: None,
         })
-    }
-
-    /// 프런트가 마지막으로 push한 최신 note 스냅샷 (영속/표시용). 아직 push가
-    /// 없으면 None.
-    pub fn latest_note(&self) -> Option<String> {
-        self.latest.clone()
-    }
-
-    /// 프런트엔드가 note를 편집할 때마다 최신 스냅샷을 받아 둔다.
-    pub fn update_note(&mut self, note: String) {
-        // 최초 note를 기준점(baseline)으로 잡는다. 이렇게 해야 시작 직후(첫 15s 안)의
-        // 편집도 다음 poll에서 잡힌다. (baseline을 첫 poll 시점에 잡으면 그 사이 편집이
-        // 전부 흡수되어 이벤트가 누락된다.)
-        if self.prev.is_none() {
-            self.prev = Some(note.clone());
-        }
-        self.latest = Some(note);
-    }
-
-    /// 15s 타이머가 호출. 직전 스냅샷과 최신 note를 diff해 변경을 영속하고
-    /// 새로 만든 Event들을 반환한다.
-    pub fn poll(&mut self) -> Vec<Event> {
-        let cur = match &self.latest {
-            Some(n) => n.clone(),
-            None => return Vec::new(),
-        };
-        // 첫 폴링은 기준점만 잡고 이벤트를 만들지 않는다 (초기 콘텐츠로 도배 방지).
-        if self.prev.is_none() {
-            self.prev = Some(cur);
-            return Vec::new();
-        }
-        let prev = self.prev.take().expect("prev is Some");
-        let mut events = Vec::new();
-        for (kind, text) in diff(&prev, &cur) {
-            if let Ok(ev) = self.insert(kind, &text) {
-                events.push(ev);
-            }
-        }
-        self.prev = Some(cur);
-        events
     }
 
     /// 체크인 응답을 즉시 이벤트로 기록한다.
@@ -630,157 +578,9 @@ fn alias_for(aliases: &mut HashMap<String, String>, value: &str, prefix: &str) -
     alias
 }
 
-// ── 마크다운 todo 파싱 + diff ────────────────────────────────────────────────
-// 규칙은 프런트의 lib/kanban.ts를 미러링한다 (작은 규칙이라 중복 허용):
-//   "## 제목"        → 컬럼
-//   "- [ ] / - [x]"  → 카드 (체크박스 = done)
-//   "- 항목"          → 카드 (done=false)
-// 한계: 카드 텍스트를 동일성 키로 쓰므로, 텍스트 *편집*은 삭제+추가로 보인다 (phase 1 허용).
-
-struct Parsed {
-    /// (텍스트, 완료여부) 문서 순서대로 평탄화한 카드 목록.
-    cards: Vec<(String, bool)>,
-    /// 컬럼 제목 목록.
-    columns: Vec<String>,
-}
-
-fn parse(md: &str) -> Parsed {
-    let mut cards = Vec::new();
-    let mut columns = Vec::new();
-    for raw in md.lines() {
-        let line = raw.trim_start();
-        if let Some(rest) = line.strip_prefix("##") {
-            if let Some(stripped) = rest.strip_prefix(' ') {
-                columns.push(stripped.trim().to_string());
-                continue;
-            }
-        }
-        if let Some((done, text)) = parse_task(line) {
-            cards.push((text, done));
-            continue;
-        }
-        if let Some(text) = parse_bullet(line) {
-            cards.push((text, false));
-        }
-    }
-    Parsed { cards, columns }
-}
-
-/// "- [ ] text" / "- [x] text" / "* [X] text" → (done, text)
-fn parse_task(line: &str) -> Option<(bool, String)> {
-    let after_bullet = strip_bullet(line)?;
-    let rest = after_bullet.strip_prefix('[')?;
-    let mark = rest.chars().next()?;
-    let after = rest[mark.len_utf8()..].strip_prefix(']')?;
-    let done = match mark {
-        'x' | 'X' => true,
-        ' ' => false,
-        _ => return None,
-    };
-    Some((done, after.trim().to_string()))
-}
-
-/// "- 항목" / "* 항목" → text (체크박스 없는 불릿)
-fn parse_bullet(line: &str) -> Option<String> {
-    Some(strip_bullet(line)?.trim().to_string()).filter(|t| !t.is_empty())
-}
-
-/// 선행 "-"/"*" + 공백을 제거한 나머지를 반환.
-fn strip_bullet(line: &str) -> Option<&str> {
-    let mut chars = line.chars();
-    let first = chars.next()?;
-    if first != '-' && first != '*' {
-        return None;
-    }
-    let rest = chars.as_str();
-    if !rest.starts_with(char::is_whitespace) {
-        return None;
-    }
-    Some(rest.trim_start())
-}
-
-/// 직전(prev)과 현재(cur) note를 비교해 의미 단위 변경 목록을 만든다.
-fn diff(prev: &str, cur: &str) -> Vec<(EventKind, String)> {
-    let p = parse(prev);
-    let c = parse(cur);
-    let p_cards: HashMap<&str, bool> = p.cards.iter().map(|(t, d)| (t.as_str(), *d)).collect();
-    let c_cards: HashMap<&str, bool> = c.cards.iter().map(|(t, d)| (t.as_str(), *d)).collect();
-
-    let mut out = Vec::new();
-
-    // 추가 / 완료 상태 변화 — cur 문서 순서대로.
-    for (text, done) in &c.cards {
-        match p_cards.get(text.as_str()) {
-            None => out.push((EventKind::Note, format!("할 일 추가 — '{}'", text))),
-            Some(&was_done) => {
-                if !was_done && *done {
-                    out.push((EventKind::Note, format!("완료 — '{}'", text)));
-                } else if was_done && !*done {
-                    out.push((EventKind::Note, format!("완료 취소 — '{}'", text)));
-                }
-            }
-        }
-    }
-
-    // 삭제 — prev 문서 순서대로.
-    for (text, _) in &p.cards {
-        if !c_cards.contains_key(text.as_str()) {
-            out.push((EventKind::Note, format!("할 일 삭제 — '{}'", text)));
-        }
-    }
-
-    // 컬럼 추가.
-    let p_cols: HashSet<&str> = p.columns.iter().map(String::as_str).collect();
-    for title in &c.columns {
-        if !p_cols.contains(title.as_str()) {
-            out.push((EventKind::Note, format!("컬럼 추가 — '{}'", title)));
-        }
-    }
-
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn texts(changes: Vec<(EventKind, String)>) -> Vec<String> {
-        changes.into_iter().map(|(_, t)| t).collect()
-    }
-
-    #[test]
-    fn detects_added_card() {
-        let prev = "## 진행 중\n- [ ] A\n";
-        let cur = "## 진행 중\n- [ ] A\n- [ ] B\n";
-        assert_eq!(texts(diff(prev, cur)), vec!["할 일 추가 — 'B'"]);
-    }
-
-    #[test]
-    fn detects_completion() {
-        let prev = "## 진행 중\n- [ ] A\n";
-        let cur = "## 진행 중\n- [x] A\n";
-        assert_eq!(texts(diff(prev, cur)), vec!["완료 — 'A'"]);
-    }
-
-    #[test]
-    fn detects_deletion() {
-        let prev = "## 진행 중\n- [ ] A\n- [ ] B\n";
-        let cur = "## 진행 중\n- [ ] A\n";
-        assert_eq!(texts(diff(prev, cur)), vec!["할 일 삭제 — 'B'"]);
-    }
-
-    #[test]
-    fn detects_new_column() {
-        let prev = "## 진행 중\n";
-        let cur = "## 진행 중\n## 완료\n";
-        assert_eq!(texts(diff(prev, cur)), vec!["컬럼 추가 — '완료'"]);
-    }
-
-    #[test]
-    fn no_change_no_events() {
-        let s = "# 오늘\n## 진행 중\n- [ ] A\n- [x] B\n## 메모\n자유 텍스트\n";
-        assert!(diff(s, s).is_empty());
-    }
 
     #[test]
     fn export_to_writes_sqlite_snapshot() {

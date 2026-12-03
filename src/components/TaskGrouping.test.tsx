@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { mockIPC, mockWindows, clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import CheckInWindow from "../CheckInWindow";
-import { extractOpenTaskOptions, extractOpenTasks } from "../lib/kanban";
+import { parseMarkdown, extractOpenTaskOptions, extractOpenTasks } from "../lib/kanban";
 import type { TrackedEvent } from "../lib/events";
 import ReportView from "./ReportView";
 
@@ -26,7 +26,7 @@ beforeEach(() => {
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
     if (cmd === "get_checkin_data") return {
-      tasks: extractOpenTasks(NOTE), task_options: extractOpenTaskOptions(NOTE),
+      tasks: extractOpenTasks(parseMarkdown(NOTE)), task_options: extractOpenTaskOptions(parseMarkdown(NOTE)),
       active_task: null, mode: "working",
     };
     if (cmd === "get_events") return [];

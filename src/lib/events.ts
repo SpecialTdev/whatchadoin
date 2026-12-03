@@ -27,7 +27,7 @@ export const KIND_COLOR: Record<EventKind, string> = {
 };
 
 export function isReportEvent(ev: TrackedEvent): boolean {
-  return ev.kind === "note" || ev.kind === "checkin";
+  return ev.kind === "checkin";
 }
 
 // Rust에서 저장된 모든 이벤트를 최신순으로 가져온다.

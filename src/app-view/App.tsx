@@ -13,10 +13,11 @@ import ReportView from "../components/ReportView";
 import SettingsView from "../components/SettingsView";
 import {
   appendTaskToProgress,
+  type KanbanBoard,
   extractOpenTaskOptions,
   extractOpenTasks,
 } from "../lib/kanban";
-import { DEFAULT_NOTE, loadNote } from "../lib/note";
+import { loadWorkspace, saveWorkspace } from "../lib/workspace";
 import {
   fetchEvents,
   isReportEvent,
@@ -188,11 +189,16 @@ function App() {
     ),
   );
   const [selectedDate, setSelectedDate] = useState<string>("");
-  const [note, setNote] = useState<string>(DEFAULT_NOTE);
+  const [board, setBoard] = useState<KanbanBoard | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<"load" | "save" | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const boardRef = useRef<KanbanBoard | null>(null);
+  const pendingTasks = useRef<string[]>([]);
+  const saveQueue = useRef(Promise.resolve());
   const [activeTask, setActiveTask] = useState<string | null>(null);
   const [checkInMode, setCheckInMode] = useState<CheckInMode>("off");
-  // 체크인의 '직접 입력' → Work view 활성화 신호 (값이 바뀌면 노트 에디터 포커스)
-  const [noteFocusNonce, setNoteFocusNonce] = useState(0);
+  // 체크인의 '직접 입력' → Work view 활성화 신호 (값이 바뀌면 Kanban 추가 버튼 포커스)
+  const [boardFocusNonce, setBoardFocusNonce] = useState(0);
   // 체크인 팝업 주기(초). 슬라이더로 조절, localStorage에 유지.
   const [intervalSec, setIntervalSec] = useState<number>(() => loadIntervalSec());
   // 리포트 하루 경계 시각(시). 슬라이더로 조절, localStorage에 유지.
@@ -204,7 +210,6 @@ function App() {
   const layoutRef = useRef<HTMLDivElement | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const rightSidebarWidthRef = useRef(rightSidebarWidth);
-  const noteRef = useRef(note);
 
   useEffect(() => {
     rightSidebarWidthRef.current = rightSidebarWidth;
@@ -248,14 +253,25 @@ function App() {
     }
   }, []);
 
-  const handleNoteDraftChange = useCallback((draft: string) => {
-    noteRef.current = draft;
+  const updateBoard = useCallback((next: KanbanBoard) => {
+    boardRef.current = next;
+    setBoard(next);
+    // Keep writes in edit order even when a previous write failed.
+    saveQueue.current = saveQueue.current.then(async () => {
+      if (boardRef.current !== next) return;
+      try {
+        await saveWorkspace(next);
+        setWorkspaceError(null);
+      } catch (error) {
+        setWorkspaceError("save");
+        console.error("[App] workspace save failed:", error);
+      }
+    });
   }, []);
 
-  // 체크인 후보 = 노트의 실제 todo 항목
-  const derivedTasks = useMemo(() => extractOpenTasks(note), [note]);
+  const derivedTasks = useMemo(() => board ? extractOpenTasks(board) : [], [board]);
   const tasks = useStableStringArray(derivedTasks);
-  const taskOptions = useMemo(() => extractOpenTaskOptions(note), [note]);
+  const taskOptions = useMemo(() => board ? extractOpenTaskOptions(board) : [], [board]);
 
   const tasksRef = useRef(tasks);
   const taskOptionsRef = useRef(taskOptions);
@@ -279,9 +295,7 @@ function App() {
     setActiveTask(status.active_task);
   }, []);
 
-  useEffect(() => {
-    noteRef.current = note;
-  }, [note]);
+
 
   useEffect(() => {
     coreApi()
@@ -482,16 +496,13 @@ function App() {
 
   const handleCheckInSubmit = useCallback((task: string) => {
     setActiveTask(task);
-    // 노트에 없던 새 작업이면 실제 todo로 편입
-    setNote((prev) => {
-      const latest = noteRef.current || prev;
-      const next = extractOpenTaskOptions(latest).some((option) => option.value === task)
-        ? latest
-        : appendTaskToProgress(latest, task);
-      noteRef.current = next;
-      return next;
-    });
-  }, []);
+    const current = boardRef.current;
+    if (!current) {
+      pendingTasks.current.push(task);
+    } else if (!extractOpenTaskOptions(current).some((option) => option.value === task)) {
+      updateBoard(appendTaskToProgress(current, task));
+    }
+  }, [updateBoard]);
 
   useEffect(() => {
     coreApi()
@@ -500,32 +511,28 @@ function App() {
       .catch((e) => console.error("[App] get_checkin_status failed:", e));
   }, [applyCheckInStatus]);
 
-  // 시작 시 저장된 노트를 디스크에서 불러온다. 저장본이 없으면(최초 실행)
-  // DEFAULT_NOTE를 그대로 두고, 빈 문자열이면 사용자가 비운 상태를 존중한다.
-  // 저장은 프런트가 하지 않는다 — Rust가 15s poll 주기·종료 시점에 영속한다.
   useEffect(() => {
     let cancelled = false;
-    loadNote()
-      .then((stored) => {
-        if (!cancelled && stored !== null) {
-          noteRef.current = stored;
-          setNote(stored);
+    loadWorkspace().then((loaded) => {
+      if (cancelled) return;
+      let next = loaded;
+      for (const task of pendingTasks.current.splice(0)) {
+        if (!extractOpenTaskOptions(next).some((option) => option.value === task)) {
+          next = appendTaskToProgress(next, task);
         }
-      })
-      .catch((e) => console.error("[App] loadNote failed:", e));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // note 변경을 Rust 수집기에 push한다 (백그라운드 15s diff의 입력 + 영속 소스).
-  // 추적/이벤트 기록과 디스크 저장은 Rust collection crate/타이머가 담당하고,
-  // 여기선 최신 스냅샷만 넘긴다.
-  useEffect(() => {
-    coreApi()
-      .then(({ invoke }) => invoke("update_note", { note }))
-      .catch((e) => console.error("[App] update_note failed:", e));
-  }, [note]);
+      }
+      if (next !== loaded) updateBoard(next);
+      else {
+        boardRef.current = loaded;
+        setBoard(loaded);
+        setWorkspaceError(null);
+      }
+    }).catch((error) => {
+      if (!cancelled) setWorkspaceError("load");
+      console.error("[App] workspace load failed:", error);
+    });
+    return () => { cancelled = true; };
+  }, [loadAttempt, updateBoard]);
 
   // Listen for events emitted by Rust (submit / direct-input)
   useEffect(() => {
@@ -559,7 +566,7 @@ function App() {
           await listen("checkin://direct", () => {
             console.log("[App] received checkin://direct → Work view 활성화");
             setTab("work");
-            setNoteFocusNonce((n) => n + 1);
+            setBoardFocusNonce((n) => n + 1);
           }),
         );
       } catch (e) {
@@ -691,7 +698,8 @@ function App() {
     const set = new Set(usage.dates);
     set.add(workDayKey(Date.now(), dayBoundaryHour));
     for (const ev of reportEvents) {
-      if (isReportEvent(ev)) set.add(workDayKey(ev.ts, dayBoundaryHour));
+      // Keep historical dates selectable for personal report notes.
+      if (isReportEvent(ev) || ev.kind === "note") set.add(workDayKey(ev.ts, dayBoundaryHour));
     }
     return Array.from(set).sort().reverse();
   }, [reportEvents, dayBoundaryHour, usage.dates]);
@@ -832,17 +840,23 @@ function App() {
 
       <main className="main">
         {tab === "work" ? (
-          <WorkView
-            note={note}
-            onNoteChange={setNote}
-            onNoteDraftChange={handleNoteDraftChange}
+          board ? <WorkView
+            board={board}
+            onBoardChange={updateBoard}
             tasks={tasks}
             taskOptions={taskOptions}
             activeTask={activeTask}
             onTaskCheckIn={handleTaskChipCheckIn}
-            focusSignal={noteFocusNonce}
-            footerAction={workSessionControls}
-          />
+            focusSignal={boardFocusNonce}
+            footerAction={<>
+              {workspaceError === "save" && (
+                <div role="alert">보드를 저장하지 못했습니다. <button onClick={() => updateBoard(board)}>다시 저장</button></div>
+              )}
+              {workSessionControls}
+            </>}
+          /> : workspaceError === "load" ? (
+            <p role="alert">보드를 불러오지 못했습니다. <button onClick={() => setLoadAttempt((n) => n + 1)}>다시 시도</button></p>
+          ) : <p role="status">보드를 불러오는 중…</p>
         ) : tab === "report" ? (
           <ReportView
             date={selectedDate}

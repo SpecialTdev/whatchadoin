@@ -3,7 +3,7 @@ import { act, StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { extractOpenTaskOptions, extractOpenTasks } from "../lib/kanban";
+import { extractOpenTaskOptions, extractOpenTasks, parseMarkdown } from "../lib/kanban";
 import WorkView from "./WorkView";
 
 const NOTE = `# Tasks
@@ -19,22 +19,22 @@ let container: HTMLDivElement;
 let root: Root;
 
 function Harness() {
-  const [note, setNote] = useState(NOTE);
+  const [board, setBoard] = useState(() => parseMarkdown(NOTE));
   const [focusSignal, setFocusSignal] = useState(0);
   return (
     <>
       <WorkView
-        note={note}
-        onNoteChange={setNote}
-        tasks={extractOpenTasks(note)}
-        taskOptions={extractOpenTaskOptions(note)}
+        board={board}
+        onBoardChange={setBoard}
+        tasks={extractOpenTasks(board)}
+        taskOptions={extractOpenTaskOptions(board)}
         activeTask={null}
         focusSignal={focusSignal}
       />
-      <output>{note}</output>
+      <output>{JSON.stringify(board)}</output>
       <button onClick={() => setFocusSignal((value) => value + 1)}>Direct input</button>
-      <button onClick={() => setNote(NOTE.replace("Alpha", "External task"))}>
-        Replace note
+      <button onClick={() => setBoard(parseMarkdown(NOTE.replace("Alpha", "External task")))}>
+        Replace board
       </button>
     </>
   );
@@ -72,15 +72,15 @@ afterEach(async () => {
 });
 
 describe("Kanban editing in WorkView", () => {
-  it("opens Kanban by default and focuses Note for direct input", async () => {
+  it("opens Kanban by default and focuses the add-card action for direct input", async () => {
     expect(container.querySelector(".kanban-wrap")).not.toBeNull();
     expect(container.querySelector("textarea")).toBeNull();
-    expect(buttonNamed("Kanban").className).toBe("active");
+    expect(buttonNamed("Note")).toBeUndefined();
     await act(async () => buttonNamed("Direct input").click());
-    expect(document.activeElement).toBe(container.querySelector("textarea"));
-    container.querySelector("textarea")!.blur();
+    expect(document.activeElement).toBe(container.querySelector(".kanban-add-card"));
+    (document.activeElement as HTMLElement).blur();
     await act(async () => buttonNamed("Direct input").click());
-    expect(document.activeElement).toBe(container.querySelector("textarea"));
+    expect(document.activeElement).toBe(container.querySelector(".kanban-add-card"));
   });
   it.each([
     ".kanban-card-text",
@@ -110,28 +110,8 @@ describe("Kanban editing in WorkView", () => {
     expect(container.querySelector("output")!.textContent).toContain("EdXXited text");
   });
 
-  it("flushes pending Note edits when switching to Kanban and back", async () => {
-    await act(async () => buttonNamed("Note").click());
-    const textarea = container.querySelector("textarea")!;
-    const editedNote = NOTE.replace("Alpha", "Edited in Note");
-    await act(async () => {
-      flushSync(() => inputText(textarea, editedNote));
-      flushSync(() => buttonNamed("Kanban").click());
-    });
-    expect(container.querySelector<HTMLInputElement>(".kanban-card-text")!.value)
-      .toBe("Edited in Note");
-    expect(container.querySelector("output")!.textContent).toBe(editedNote);
-
-    const input = container.querySelector<HTMLInputElement>(".kanban-card-text")!;
-    await act(async () => {
-      flushSync(() => inputText(input, "Edited in Kanban"));
-      flushSync(() => buttonNamed("Note").click());
-    });
-    expect(container.querySelector("textarea")!.value).toContain("Edited in Kanban");
-  });
-
-  it("still applies external Note changes to the board", async () => {
-    await act(async () => buttonNamed("Replace note").click());
+  it("still applies external object changes to the board", async () => {
+    await act(async () => buttonNamed("Replace board").click());
     expect(container.querySelector<HTMLInputElement>(".kanban-card-text")!.value)
       .toBe("External task");
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { groupTaskOptions } from "./checkin";
 import { checkInMemoPoints } from "./checkinMemo";
-import { extractOpenTaskOptions } from "./kanban";
+import { parseMarkdown, extractOpenTaskOptions } from "./kanban";
 
 const NOTE = `# Product
 ## Doing
@@ -18,7 +18,7 @@ const NOTE = `# Product
 
 describe("column and task grouping", () => {
   it("carries column metadata to children and separates equal column names in different rows", () => {
-    const options = extractOpenTaskOptions(NOTE);
+    const options = extractOpenTaskOptions(parseMarkdown(NOTE));
     expect(options.find((option) => option.value === "Alpha › Child")).toMatchObject({
       rowTitle: "Product", columnTitle: "Doing", parentValue: "Alpha",
     });
