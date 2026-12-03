@@ -27,14 +27,6 @@ const TASK_PALETTE = [
   "#f1c40f",
 ];
 
-// 노트 이벤트 종류별 색상 (활동 트랙 틱).
-function noteColor(text: string): string {
-  if (text.startsWith("완료 —")) return "#2ecc71"; // 완료 = 진행
-  if (text.startsWith("할 일 추가")) return "#4f8cff";
-  if (text.startsWith("할 일 삭제")) return "#e74c3c";
-  return "#9b59b6";
-}
-
 function fmtDuration(ms: number): string {
   const min = Math.round(ms / 60000);
   if (min < 60) return `${min}분`;
@@ -110,7 +102,6 @@ function ReportView({ date, events, checkinIntervalSec, screenTime }: Props) {
   const reportNoteLoadedRef = useRef(false);
   const lastSavedReportNoteRef = useRef("");
   const memoPoints = useMemo(() => checkInMemoPoints(events), [events]);
-  const noteEvents = useMemo(() => events.filter((e) => e.kind === "note"), [events]);
   const checkins = useMemo(
     () => memoPoints.map((point) => ({ ts: point.ts, task: point.task })),
     [memoPoints],
@@ -211,7 +202,7 @@ function ReportView({ date, events, checkinIntervalSec, screenTime }: Props) {
         <div className="insights-placeholder">
           <p>이 날짜에 기록된 이벤트가 없습니다.</p>
           <p className="hint">
-            노트를 수정하거나 체크인에 응답하면 이벤트가 쌓입니다.
+            체크인에 응답하면 활동이 기록됩니다.
           </p>
         </div>
         {date && screenTime}
@@ -241,8 +232,6 @@ function ReportView({ date, events, checkinIntervalSec, screenTime }: Props) {
   // 인사이트 (계산형 — AI 분석은 추후 processing crate에서).
   const first = events[0];
   const last = events[events.length - 1];
-  const added = noteEvents.filter((e) => e.text.startsWith("할 일 추가")).length;
-  const completed = noteEvents.filter((e) => e.text.startsWith("완료 —")).length;
   let longestGap = 0;
   for (let i = 1; i < events.length; i++) {
     longestGap = Math.max(longestGap, events[i].ts - events[i - 1].ts);
@@ -330,26 +319,6 @@ function ReportView({ date, events, checkinIntervalSec, screenTime }: Props) {
             </div>
           ))}
 
-          {/* 노트 활동 (진행) */}
-          {noteEvents.length > 0 && (
-            <div className="gantt-row">
-              <div className="gantt-label">노트 활동</div>
-              <div className="gantt-track">
-                {renderGrid()}
-                {noteEvents.map((ev) => (
-                  <span
-                    key={ev.id}
-                    className="gantt-note-tick"
-                    style={{
-                      left: `${pct(ev.ts)}%`,
-                      background: noteColor(ev.text),
-                    }}
-                    title={`${formatTime(ev.ts)} ${ev.text}`}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         {rows.length === 0 && (
@@ -373,12 +342,6 @@ function ReportView({ date, events, checkinIntervalSec, screenTime }: Props) {
           <div className="insight-item">
             <span className="insight-label">총 이벤트</span>
             <span className="insight-value">{events.length}건</span>
-          </div>
-          <div className="insight-item">
-            <span className="insight-label">노트 변경</span>
-            <span className="insight-value">
-              {noteEvents.length}건 · 추가 {added} · 완료 {completed}
-            </span>
           </div>
           <div className="insight-item">
             <span className="insight-label">체크인</span>

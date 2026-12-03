@@ -8,7 +8,7 @@ import type {
   KanbanSubitem,
   SubitemLocation,
 } from "./model";
-import { moveCard as moveCardInBoard } from "./markdown";
+import { moveCard as moveCardInBoard } from "./board";
 
 export function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -16,7 +16,7 @@ export function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean 
 
 function cardToSubitem(card: KanbanCard): KanbanSubitem {
   return {
-    id: `sub-${card.id}`,
+    id: card.id,
     text: card.text,
     done: card.done,
     children: card.children,
@@ -25,7 +25,7 @@ function cardToSubitem(card: KanbanCard): KanbanSubitem {
 
 function subitemToCard(item: KanbanSubitem): KanbanCard {
   return {
-    id: `card-${item.id}`,
+    id: item.id,
     text: item.text,
     done: item.done,
     children: item.children,
@@ -456,7 +456,7 @@ export function addSubitemAfter(board: Board, subitemId: string): { board: Board
 }
 
 function newSubitem(text = ""): KanbanSubitem {
-  return { id: `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, text, done: false, children: [] };
+  return { id: `sub-${crypto.randomUUID()}`, text, done: false, children: [] };
 }
 
 export function applyDrop(board: Board, source: DragSource, target: DropTarget): Board {

@@ -1,9 +1,11 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import {
   addSubitemAfter,
   indentCard,
   indentSubitem,
   insertCardAfter,
+  type FocusRequest,
+  type KanbanBoard as Board,
   type KanbanCard,
   type KanbanColumn,
   type KanbanRow,
@@ -15,20 +17,22 @@ import {
   updateSubitem,
 } from "../../lib/kanban";
 import { KanbanCardItem } from "./KanbanCardItem";
-import { useKanbanBoardState } from "./useKanbanBoardState";
 import { useKanbanDrag } from "./useKanbanDrag";
 import { useKanbanKeyboardNavigation } from "./useKanbanKeyboardNavigation";
 import "./KanbanBoard.css";
 
 interface Props {
-  /** source of truth: markdown todo note */
-  markdown: string;
-  onChange: (markdown: string) => void;
+  board: Board;
+  onChange: (board: Board) => void;
 }
 
-function KanbanBoard({ markdown, onChange }: Props) {
-  const { board, commit, focusRequest, setFocusRequest } =
-    useKanbanBoardState(markdown, onChange);
+function KanbanBoard({ board, onChange }: Props) {
+  const [focusRequest, setFocusRequest] = useState<FocusRequest>(null);
+
+  function commit(next: Board, focus: FocusRequest = null) {
+    onChange(next);
+    if (focus) setFocusRequest(focus);
+  }
 
   const {
     draggingId,
@@ -158,6 +162,7 @@ function KanbanBoard({ markdown, onChange }: Props) {
   return (
     <section className="kanban-wrap">
       <div className={`kanban-rows${draggingId ? " dragging" : ""}`}>
+        {board.preamble && <p className="kanban-row-preface">{board.preamble}</p>}
         {board.rows.map((row) => {
           const isColumnDropEnd =
             dropTarget?.kind === "column" &&

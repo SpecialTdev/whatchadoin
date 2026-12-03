@@ -1330,25 +1330,6 @@ body.right-sidebar-resizing * {
   text-align: center;
 }
 
-.markdown-editor {
-  flex: 1;
-  resize: none;
-  width: 100%;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-family: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
-  font-size: 0.9rem;
-  line-height: 1.6;
-  outline: none;
-}
-
-.markdown-editor:focus {
-  border-color: var(--accent);
-}
-
 .editor-footer {
   display: flex;
   justify-content: flex-end;
@@ -1558,15 +1539,6 @@ body.right-sidebar-resizing * {
   bottom: 0;
   width: 1px;
   background: var(--border);
-}
-
-.gantt-note-tick {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 3px;
-  height: 14px;
-  border-radius: 1px;
 }
 
 .report-memo-overlay {
@@ -2297,46 +2269,7 @@ body.right-sidebar-resizing * {
   }
 }
 
-/* ---------- workspace mode switch ---------- */
-.editor-toolbar-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.ws-mode-switch {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.ws-mode-switch button {
-  border: none;
-  background: var(--surface);
-  color: var(--text-muted);
-  padding: 0.3rem 0.75rem;
-  font-size: 0.78rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-}
-
-.ws-mode-switch button + button {
-  border-left: 1px solid var(--border);
-}
-
-.ws-mode-switch button:hover {
-  color: var(--accent);
-}
-
-.ws-mode-switch button.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-/* ---------- workspace view (note or kanban) ---------- */
+/* ---------- Kanban workspace ---------- */
 .workspace-split {
   flex: 1;
   min-height: 0;
@@ -2355,13 +2288,6 @@ body.right-sidebar-resizing * {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-}
-
-.note-pane .markdown-editor {
-  flex: 1;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
 }
 
 /* ---------- dark theme ---------- */

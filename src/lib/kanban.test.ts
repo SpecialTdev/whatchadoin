@@ -7,7 +7,6 @@ import {
   indentCard,
   outdentSubitem,
   parseMarkdown,
-  serializeBoard,
 } from "./kanban";
 import {
   resolveCrossRowVerticalTargetIndex,
@@ -27,8 +26,15 @@ const SAMPLE = `# 오늘의 작업
 `;
 
 describe("kanban markdown domain", () => {
-  it("round-trips markdown todo notes", () => {
-    expect(serializeBoard(parseMarkdown(SAMPLE))).toBe(SAMPLE);
+  it("imports legacy headings, completed cards, nested items, and free text", () => {
+    const board = parseMarkdown("Intro\n#\n##\nContext\n- [x] Parent\n  - [ ] Child");
+    expect(board).toMatchObject({
+      preamble: "Intro",
+      rows: [{ title: "", columns: [{ title: "", note: "Context",
+        cards: [{ text: "Parent", done: true, children: [{ text: "Child", done: false }] }],
+      }] }],
+    });
+    expect(parseMarkdown("").rows).toEqual([]);
   });
 
   it("extracts unique open parent tasks", () => {
@@ -38,7 +44,7 @@ describe("kanban markdown domain", () => {
 - [ ] Gamma
 `;
 
-    expect(extractOpenTasks(note)).toEqual(["Alpha", "Beta", "Gamma"]);
+    expect(extractOpenTasks(parseMarkdown(note))).toEqual(["Alpha", "Beta", "Gamma"]);
   });
 
   it("extracts check-in subitem options without expanding the parent task list", () => {
@@ -51,8 +57,8 @@ describe("kanban markdown domain", () => {
     - [ ] Deep child
 `;
 
-    expect(extractOpenTasks(note)).toEqual(["Alpha", "Beta", "Gamma"]);
-    expect(extractOpenTaskOptions(note)).toMatchObject([
+    expect(extractOpenTasks(parseMarkdown(note))).toEqual(["Alpha", "Beta", "Gamma"]);
+    expect(extractOpenTaskOptions(parseMarkdown(note))).toMatchObject([
       { kind: "parent", label: "Alpha", value: "Alpha" },
       {
         kind: "subitem",
@@ -94,7 +100,7 @@ describe("kanban markdown domain", () => {
   - [ ] Open child
 `;
 
-    expect(extractOpenTaskOptions(note)).toMatchObject([
+    expect(extractOpenTaskOptions(parseMarkdown(note))).toMatchObject([
       { kind: "parent", label: "Visible", value: "Visible" },
       {
         kind: "subitem",
@@ -106,10 +112,14 @@ describe("kanban markdown domain", () => {
   });
 
   it("appends new tasks to the progress column", () => {
-    const next = appendTaskToProgress(SAMPLE, "New task");
-
-    expect(next).toContain("## 진행 중\n- [ ] Alpha");
-    expect(next).toContain("- [ ] New task");
+    const board = parseMarkdown(SAMPLE);
+    const next = appendTaskToProgress(board, "New task");
+    const original = board.rows[0].columns[0].cards;
+    const cards = next.rows[0].columns[0].cards;
+    expect(cards.slice(0, original.length)).toEqual(original);
+    expect(cards[0]).toBe(original[0]);
+    expect(cards[cards.length - 1]?.text).toBe("New task");
+    expect(original.some((card) => card.text === "New task")).toBe(false);
   });
 
   it("indents a card under the previous card and can outdent it back", () => {
